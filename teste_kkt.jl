@@ -1,4 +1,4 @@
-#--- Julia version 1.1
+#--- Julia version 1.10+
 
 using JuMP, Ipopt
 
@@ -110,8 +110,7 @@ function test_kkt( k1 , k2 , d , c1 , c2 )
     @objective( m , Max , qc_l  )
 
     
-    set_optimizer( m , with_optimizer( Ipopt.Optimizer ) )
-    MOIU.attach_optimizer( m )
+    set_optimizer( m , Ipopt.Optimizer )
 
     optimize!( m )
 
@@ -226,8 +225,7 @@ function kkt_operacao( d , I1 , c1 )
 
     @objective( m , Min , d - g1 )
 
-    set_optimizer( m , with_optimizer( Ipopt.Optimizer ) )
-    MOIU.attach_optimizer( m )
+    set_optimizer( m , Ipopt.Optimizer )
 
     optimize!( m )
 
@@ -283,8 +281,7 @@ function kkt_expansao( d , k1 , c1 )
 
     @objective( m , Min , d - g1 )
 
-    set_optimizer( m , with_optimizer( Ipopt.Optimizer ) )
-    MOIU.attach_optimizer( m )
+    set_optimizer( m , Ipopt.Optimizer )
 
     optimize!( m )
 
@@ -369,8 +366,7 @@ function kkt_lastro( d , k1 , c1 )
 
     @objective( m , Min , g1 - d )
 
-    set_optimizer( m , with_optimizer( Ipopt.Optimizer ) )
-    MOIU.attach_optimizer( m )
+    set_optimizer( m , Ipopt.Optimizer )
 
     optimize!( m )
 
@@ -494,8 +490,7 @@ function kkt_completo( d , k1 , c1 )
     # @constraint(m , g1 >= 100)
     @objective( m , Min , a )
 
-    set_optimizer( m , with_optimizer( Ipopt.Optimizer ) )
-    MOIU.attach_optimizer( m )
+    set_optimizer( m , Ipopt.Optimizer )
 
     optimize!( m )
 

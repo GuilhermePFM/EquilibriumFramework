@@ -1,4 +1,5 @@
 using JuMP
+using HiGHS
 abstract type EquilibriumConstraint end
 
 struct GreaterOrEqualThanEquilibriumConstraint <:EquilibriumConstraint
@@ -43,7 +44,7 @@ end
 struct marketEquilibriumModel
     m::JuMP.Model
     cstrs::Array{ComplementarityEquilibriumConstraint}
-    marketEquilibriumModel() = new(Model(solver = CbcSolver()), ComplementarityEquilibriumConstraint[])
+    marketEquilibriumModel() = new(Model(HiGHS.Optimizer), ComplementarityEquilibriumConstraint[])
 end
 
 function add_equilibrium_constraint(m::marketEquilibriumModel, c::ComplementarityEquilibriumConstraint)
@@ -69,8 +70,8 @@ function add_equilibrium_constraint(m, c::GreaterOrEqualThanEquilibriumConstrain
     # equivalent to:
     # 0 ≤ x + RHS ≤ Mu
     # 0 ≤ y + RHS ≤ M(1 − u)
-    @constraint(m,  0 <= sum(c.coef'*c.vars) + c.rhs)
-    @constraint(m, sum(c.coef'*c.vars) + c.rhs <= M * slack)
+    @constraint(m,  0 <= sum(c.coef .* c.vars) + c.rhs)
+    @constraint(m, sum(c.coef .* c.vars) + c.rhs <= M * slack)
     nothing
 end
 
@@ -81,8 +82,8 @@ function add_equilibrium_constraint(m, c::LowerOrEqualThanEquilibriumConstraint,
     # equivalent to:
     # 0 ≤ -x - RHS ≤ Mu
     # 0 ≤ y + RHS ≤ M(1 − u)
-    @constraint(m, 0 <= -sum(c.coef'*c.vars) - c.rhs)
-    @constraint(m, -sum(c.coef'*c.vars) - c.rhs <= M * slack )
+    @constraint(m, 0 <= -sum(c.coef .* c.vars) - c.rhs)
+    @constraint(m, -sum(c.coef .* c.vars) - c.rhs <= M * slack )
     nothing
 end
 
@@ -95,8 +96,8 @@ function add_equilibrium_constraint(m, c::FreeEquilibriumConstraint, slack, M::F
     # 2. x = LB (-Inf)
     active_aux = @variable(m, [1:2], Bin)
     
-    @constraint(m, sum( c.coef'*c.vars ) >= M *(active_aux[1]) - M *(active_aux[2]) - M * slack  )
-    @constraint(m, sum( c.coef'*c.vars ) <= M *(active_aux[1]) - M *(active_aux[2]) + M * slack )
+    @constraint(m, sum(c.coef .* c.vars) >= M *(active_aux[1]) - M *(active_aux[2]) - M * slack  )
+    @constraint(m, sum(c.coef .* c.vars) <= M *(active_aux[1]) - M *(active_aux[2]) + M * slack )
 
     # condition for fee variable slacks
     @constraint(m, sum(active_aux) == 1 - slack)
@@ -113,8 +114,8 @@ function add_equilibrium_constraint(m, c::IntervalEquilibriumConstraint, slack, 
     # 2. x = LB 
     active_aux = @variable(m, [1:2], Bin)
 
-    @constraint(m, c.coef'*c.vars >= c.UB *(active_aux[1]) + c.LB *(active_aux[2]) + c.LB * slack  )
-    @constraint(m, c.coef'*c.vars <= c.UB *(active_aux[1]) + c.LB *(active_aux[2]) + c.UB * slack )
+    @constraint(m, sum(c.coef .* c.vars) >= c.UB *(active_aux[1]) + c.LB *(active_aux[2]) + c.LB * slack  )
+    @constraint(m, sum(c.coef .* c.vars) <= c.UB *(active_aux[1]) + c.LB *(active_aux[2]) + c.UB * slack )
 
     # condition for fee variable slacks
     @constraint(m, sum(active_aux) == 1 - slack)
@@ -131,8 +132,8 @@ function add_equilibrium_constraint(m, c::EqualEquilibriumConstraint, slack, M::
     # 2. g(x) <=0
     
     slack_free_eq=@variable(m, [1:2], Bin)
-    @constraint(m, sum(c.coef'*c.vars) >= c.rhs - M * slack_free_eq[1])
-    @constraint(m, sum(c.coef'*c.vars) <= c.rhs + M * slack_free_eq[2])
+    @constraint(m, sum(c.coef .* c.vars) >= c.rhs - M * slack_free_eq[1])
+    @constraint(m, sum(c.coef .* c.vars) <= c.rhs + M * slack_free_eq[2])
     
     @constraint(m, sum(slack_free_eq) == slack)
     
