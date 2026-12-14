@@ -1,2 +1,141 @@
 # EquilibriumFramework
-Framework for building complementarity problems(MCP) as MIP problems in Julia language and solving with JuMP.
+
+A small Julia framework for writing **mixed complementarity problems (MCP)** — such as market equilibrium models — and solving them as **mixed-integer linear programs (MIP)** with [JuMP](https://github.com/jump-dev/JuMP.jl).
+
+Each complementarity pair `0 ≤ F(x) ⊥ y ≥ 0` is reformulated with the Fortuny-Amat & McCarl (big-M) linearization: a binary variable decides which side of the pair is binding, so any MIP solver (Cbc by default) can find the equilibrium.
+
+## Why
+
+Equilibrium models of energy and commodity markets are usually written as the KKT conditions of each agent (firms, consumers, market operator) plus market-clearing conditions. Instead of writing the big-M constraints by hand for every pair, you describe each condition once and the framework generates the MIP constraints for you.
+
+## Requirements
+
+The code uses the **legacy JuMP API** (`Model(solver = ...)`, `solve`, `getvalue`), so it needs JuMP 0.18.x — it does not run on JuMP ≥ 0.19 (MathOptInterface).
+
+- Julia 1.x
+- [JuMP](https://github.com/jump-dev/JuMP.jl) 0.18
+- [Cbc](https://github.com/jump-dev/Cbc.jl) (default MIP solver)
+
+The comparison examples also use Clp, Ipopt, [Complementarity.jl](https://github.com/chkwon/Complementarity.jl) and Plots.
+
+## Getting started
+
+The framework is not a registered package. Clone the repository and `include` it:
+
+```julia
+using JuMP, Cbc
+include("marketEquilibrium.jl")
+```
+
+### Example: two firms and a consumer
+
+Inverse demand `p = 100 − d`, firm 1 with marginal cost `2·q1` and firm 2 with marginal cost `q2` (adapted from `example_1` in `examples_pancho.jl`):
+
+```julia
+using JuMP, Cbc
+include("marketEquilibrium.jl")
+
+m = Model(solver = CbcSolver())
+
+@variable(m, q1 >= 0)
+@variable(m, q2 >= 0)
+@variable(m, d  >= 0)
+@variable(m, p)
+
+# Consumer:  100 - d - p ≤ 0  ⊥  d ≥ 0
+c     = LowerOrEqualThanEquilibriumConstraint([d, p], [-1, -1], 100)
+cdual = GreaterOrEqualThanEquilibriumConstraint([d], [1], 0)
+add_equilibrium_constraint(m, ComplementarityEquilibriumConstraint(c, cdual))
+
+# Firm 1:  p - 2 q1 ≤ 0  ⊥  q1 ≥ 0
+f1     = LowerOrEqualThanEquilibriumConstraint([p, q1], [1, -2], 0)
+f1dual = GreaterOrEqualThanEquilibriumConstraint([q1], [1], 0)
+add_equilibrium_constraint(m, ComplementarityEquilibriumConstraint(f1, f1dual))
+
+# Firm 2:  p - q2 ≤ 0  ⊥  q2 ≥ 0
+f2     = LowerOrEqualThanEquilibriumConstraint([p, q2], [1, -1], 0)
+f2dual = GreaterOrEqualThanEquilibriumConstraint([q2], [1], 0)
+add_equilibrium_constraint(m, ComplementarityEquilibriumConstraint(f2, f2dual))
+
+# Market clearing:  d - q1 - q2 = 0  ⊥  p free
+cl     = EqualEquilibriumConstraint([d, q1, q2], [1, -1, -1], 0)
+cldual = FreeEquilibriumConstraint([p], [1], 0)
+add_equilibrium_constraint(m, ComplementarityEquilibriumConstraint(cl, cldual))
+
+status = solve(m)
+println("p = ", getvalue(p), ", d = ", getvalue(d),
+        ", q1 = ", getvalue(q1), ", q2 = ", getvalue(q2))
+```
+
+Solving by hand, the equilibrium is `p = 40`, `d = 60`, `q1 = 20`, `q2 = 40`.
+
+## API
+
+### Constraints
+
+Every constraint takes a vector of JuMP variables, a vector of coefficients and a constant. They represent an affine expression `coef' * vars + rhs`:
+
+| Type | Meaning |
+| --- | --- |
+| `GreaterOrEqualThanEquilibriumConstraint(vars, coef, rhs)` | `coef' * vars + rhs ≥ 0` |
+| `LowerOrEqualThanEquilibriumConstraint(vars, coef, rhs)` | `coef' * vars + rhs ≤ 0` |
+| `EqualEquilibriumConstraint(vars, coef, rhs)` | equality (see [limitations](#known-limitations)) |
+| `FreeEquilibriumConstraint(vars, coef, rhs)` | free expression, typically the price paired with an equality |
+| `IntervalEquilibriumConstraint(vars, coef, rhs, LB, UB)` | `coef' * vars` within `[LB, UB]` |
+
+### Complementarity pairs
+
+```julia
+ComplementarityEquilibriumConstraint(cstr1, cstr2)
+```
+
+Pairs two constraints: in any solution, one of them is binding. The big-M constant `M` defaults to `1e8`; it must exceed any value the expressions can reach, and very large values can hurt solver accuracy.
+
+### Adding pairs to a model
+
+```julia
+add_equilibrium_constraint(m::JuMP.Model, c::ComplementarityEquilibriumConstraint)
+```
+
+Creates the binary variable and the big-M constraints of the pair in `m`.
+
+### Printing the equilibrium model
+
+`marketEquilibriumModel()` wraps a JuMP model (with `CbcSolver`) together with the list of complementarity pairs, so the model can be printed in complementarity form. Adding a pair to the wrapper only records it; add it to the inner JuMP model `m.m` as well:
+
+```julia
+m = marketEquilibriumModel()
+@variable(m.m, x >= 0)
+# ...
+add_equilibrium_constraint(m.m, pair)  # builds the MIP constraints
+add_equilibrium_constraint(m, pair)    # records the pair for printing
+solve(m.m)
+print(m)  # one line per pair, e.g. "0 >= -x + 10 _|_ x >= 0"
+```
+
+## Repository contents
+
+| File | Contents |
+| --- | --- |
+| `marketEquilibrium.jl` | Entry point; includes the two files below |
+| `MCPtypes.jl` | Constraint types and their MIP (big-M) reformulation |
+| `MCPstring.jl` | Printing of constraints and equilibrium models |
+| `examples_pancho.jl` | Small market equilibrium examples |
+| `examples_contract.jl` | Energy and capacity-contract market model, solved four ways: optimization (social welfare), this framework, Complementarity.jl and a nonlinear formulation |
+| `teste_kkt.jl` | KKT formulations of operation, expansion and contract models with Ipopt |
+| `modeloIterativo.jl` | Iterative (price-adjustment and bisection) equilibrium search with Ipopt |
+| `fixedPoint.jl` | Fixed-point iteration on firms' best-response functions |
+
+## Known limitations
+
+- Works only with JuMP 0.18; porting to the current JuMP API is not done.
+- `EqualEquilibriumConstraint` builds `coef' * vars = rhs`, while printing shows `0 = coef' * vars + rhs`. Use `rhs = 0` (move constants into a variable term) until the sign is unified.
+- `FreeEquilibriumConstraint` and `IntervalEquilibriumConstraint` ignore `rhs` in the MIP reformulation.
+- `examples_pancho.jl` includes `"marketEquilibrium"` without the `.jl` extension; fix the path before running it.
+- `examples_contract.jl` sets `path` to a local Windows folder; `SocialWelfare_3` writes `debug.lp` there, so change it before running.
+
+## References
+
+- J. Fortuny-Amat and B. McCarl, "A Representation and Economic Interpretation of a Two-Level Programming Problem", *Journal of the Operational Research Society*, 32(9), 1981.
+- S. A. Gabriel, A. J. Conejo, J. D. Fuller, B. F. Hobbs and C. Ruiz, *Complementarity Modeling in Energy Markets*, Springer, 2013.
+- W. E. Hart, J. D. Siirola, "Modeling Mathematical Programs with Equilibrium Constraints in Pyomo", Sandia National Laboratories report, 2015.
