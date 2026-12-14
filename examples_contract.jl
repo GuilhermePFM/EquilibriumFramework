@@ -1,6 +1,7 @@
 include("marketEquilibrium.jl")
 using JuMP
-using Cbc
+using HiGHS
+using Ipopt
 using Complementarity
 
 #=========================================================================#
@@ -9,7 +10,7 @@ using Complementarity
 
 function SocialWelfare_1( path , d , c1 , c2 , k1 , k2 )
 
-    m = Model(solver = ClpSolver())
+    m = Model(HiGHS.Optimizer)
     
     @variable( m , g1   >=0   )
     @variable( m , g2   >=0   )
@@ -30,15 +31,6 @@ function SocialWelfare_1( path , d , c1 , c2 , k1 , k2 )
     @variable( m , gamma2 >=0 )
     @variable( m , alpha      )
 
-    @constraintref max_gen_1   
-    @constraintref max_gen_2   
-    @constraintref max_contr_1 
-    @constraintref max_contr_2 
-    @constraintref min_contr 
-    @constraintref balanco_spot 
-    @constraintref balanco_lastro 
-    @constraintref balanco_energia 
-
     max_gen_1 = @constraint( m , g1 <= I1 )
     max_gen_2 = @constraint( m , g2 <= I2 )
 
@@ -53,67 +45,68 @@ function SocialWelfare_1( path , d , c1 , c2 , k1 , k2 )
 
     @objective( m , Max , -I1 * k1 -I2 * k2 - g1*c1 - g2*c2 )
 
-    status = solve(m)
+    optimize!(m)
+    status = termination_status(m)
     #println(status)
-    # println("d=" , getvalue(d))
+    # println("d=" , value(d))
 
-    beta1 = getdual( max_gen_1 )
-    beta2 = getdual( max_gen_2 )
-    gamma1 = getdual( max_contr_1 )
-    gamma2 = getdual( max_contr_2 )
-    alpha  = getdual( min_contr )
-    pi = getdual( balanco_spot )
-    pl = getdual( balanco_lastro )
-    pe = getdual( balanco_energia )
+    beta1 = shadow_price( max_gen_1 )
+    beta2 = shadow_price( max_gen_2 )
+    gamma1 = shadow_price( max_contr_1 )
+    gamma2 = shadow_price( max_contr_2 )
+    alpha  = shadow_price( min_contr )
+    pi = shadow_price( balanco_spot )
+    pl = shadow_price( balanco_lastro )
+    pe = shadow_price( balanco_energia )
     println("# Max welfare                                        #")
     println("#----------------------------------------------------#")
     println("#-----               Investimento               -----#")
     println("#----------------------------------------------------#\n")
 
-    println( "Gerador 1 = " , round( getvalue( I1 ) , 2 ) , " MW")
-    println( "Gerador 2 = " , round( getvalue( I2 ) , 2 ) , " MW")
+    println( "Gerador 1 = " , round( value( I1 ) ; digits = 2 ) , " MW")
+    println( "Gerador 2 = " , round( value( I2 ) ; digits = 2 ) , " MW")
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----               Mercado Spot               -----#")
     println("#----------------------------------------------------#\n")
     
-    println( "Gerador 1  = " , round( getvalue( g1 ) , 2 ) , " MWh")
-    println( "Gerador 2  = " , round( getvalue( g2 ) , 2 ) , " MWh")
-    println( "Preco spot = " , round( pi , 2 ) , " R\$/MWh" )
+    println( "Gerador 1  = " , round( value( g1 ) ; digits = 2 ) , " MWh")
+    println( "Gerador 2  = " , round( value( g2 ) ; digits = 2 ) , " MWh")
+    println( "Preco spot = " , round( pi ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----             Mercado Energia              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_e ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_e ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_e ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( pe   , 2 ) , " R\$/MWh" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_e ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( pe ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----              Mercado Lastro              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_l ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_l ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_l ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( pl   , 2 ) , " R\$/MW" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_l ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( pl ; digits = 2 ) , " R\$/MW" )
     println("")
     
     println("#----------------------------------------------------#")
     println("#-----         Variaveis Duais de Apoio         -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Beta 1  = " , round( beta1 , 3 ) )
-    println("Beta 2  = " , round( beta2 , 3 ) )
-    println("Gamma 1 = " , round( gamma1 , 3 ) )
-    println("Gamma 2 = " , round( gamma2 , 3 ) )
-    println("Alpha   = " , round( alpha , 3 ) )
+    println("Beta 1  = " , round( beta1 ; digits = 3 ) )
+    println("Beta 2  = " , round( beta2 ; digits = 3 ) )
+    println("Gamma 1 = " , round( gamma1 ; digits = 3 ) )
+    println("Gamma 2 = " , round( gamma2 ; digits = 3 ) )
+    println("Alpha   = " , round( alpha ; digits = 3 ) )
     
-    # writeLP( m, joinpath( path , "debug.lp" ) , genericnames=false )
+    # write_to_file( m, joinpath( path , "debug.nl" ) )
 
     return nothing
 end
@@ -289,9 +282,10 @@ function SocialWelfare_2( path , d , c1 , c2 , k1 , k2 )
     # @constraint(m.m, a>= g1+g2-d)
     # @constraint(m.m, a>= d -g1-g2)
     # @objective(m.m, Min, a)
-    status = solve(m.m)
+    optimize!(m.m)
+    status = termination_status(m.m)
     #println(status)
-    # println("d=" , getvalue(d))
+    # println("d=" , value(d))
     print(m)
     println(status)
     println("\n\n")
@@ -300,48 +294,48 @@ function SocialWelfare_2( path , d , c1 , c2 , k1 , k2 )
     println("#-----               Investimento               -----#")
     println("#----------------------------------------------------#\n")
 
-    println( "Gerador 1 = " , round( getvalue( I1 ) , 2 ) , " MW")
-    println( "Gerador 2 = " , round( getvalue( I2 ) , 2 ) , " MW")
+    println( "Gerador 1 = " , round( value( I1 ) ; digits = 2 ) , " MW")
+    println( "Gerador 2 = " , round( value( I2 ) ; digits = 2 ) , " MW")
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----               Mercado Spot               -----#")
     println("#----------------------------------------------------#\n")
     
-    println( "Gerador 1  = " , round( getvalue( g1 ) , 2 ) , " MWh")
-    println( "Gerador 2  = " , round( getvalue( g2 ) , 2 ) , " MWh")
-    println( "Preco spot = " , round( getvalue( pi ) , 2 ) , " R\$/MWh" )
+    println( "Gerador 1  = " , round( value( g1 ) ; digits = 2 ) , " MWh")
+    println( "Gerador 2  = " , round( value( g2 ) ; digits = 2 ) , " MWh")
+    println( "Preco spot = " , round( value( pi ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----             Mercado Energia              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_e ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_e ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_e ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pe )   , 2 ) , " R\$/MWh" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_e ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pe ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----              Mercado Lastro              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_l ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_l ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_l ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pl )   , 2 ) , " R\$/MW" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_l ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pl ) ; digits = 2 ) , " R\$/MW" )
     println("")
     
     println("#----------------------------------------------------#")
     println("#-----         Variaveis Duais de Apoio         -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Beta 1  = " , round( getvalue( beta1  ) , 3 ) )
-    println("Beta 2  = " , round( getvalue( beta2  ) , 3 ) )
-    println("Gamma 1 = " , round( getvalue( gamma1 ) , 3 ) )
-    println("Gamma 2 = " , round( getvalue( gamma2 ) , 3 ) )
-    println("Alpha   = " , round( getvalue( alpha  ) , 3 ) )
+    println("Beta 1  = " , round( value( beta1  ) ; digits = 3 ) )
+    println("Beta 2  = " , round( value( beta2  ) ; digits = 3 ) )
+    println("Gamma 1 = " , round( value( gamma1 ) ; digits = 3 ) )
+    println("Gamma 2 = " , round( value( gamma2 ) ; digits = 3 ) )
+    println("Alpha   = " , round( value( alpha  ) ; digits = 3 ) )
     
     # writeLP( m.m, joinpath( path , "debug.lp" ) , genericnames=false )
 
@@ -356,7 +350,7 @@ end
 
 function SocialWelfare_3( path , d , c1 , c2 , k1 , k2 )
 
-    m = Model(solver=IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     
     @variable( m , g1   >= 0   )
     @variable( m , g2   >= 0   )
@@ -433,58 +427,59 @@ function SocialWelfare_3( path , d , c1 , c2 , k1 , k2 )
     
     #@objective(m, Min, g1+g2-d)
     
-    status = solve(m)
+    optimize!(m)
+    status = termination_status(m)
     #println(status)
-    # println("d=" , getvalue(d))
+    # println("d=" , value(d))
     println("# Complementarity Package:                           #")
     println("#----------------------------------------------------#")
     println("#-----               Investimento               -----#")
     println("#----------------------------------------------------#\n")
 
-    println( "Gerador 1 = " , round( getvalue( I1 ) , 2 ) , " MW")
-    println( "Gerador 2 = " , round( getvalue( I2 ) , 2 ) , " MW")
+    println( "Gerador 1 = " , round( value( I1 ) ; digits = 2 ) , " MW")
+    println( "Gerador 2 = " , round( value( I2 ) ; digits = 2 ) , " MW")
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----               Mercado Spot               -----#")
     println("#----------------------------------------------------#\n")
     
-    println( "Gerador 1  = " , round( getvalue( g1 ) , 2 ) , " MWh")
-    println( "Gerador 2  = " , round( getvalue( g2 ) , 2 ) , " MWh")
-    println( "Preco spot = " , round( getvalue( pi ) , 2 ) , " R\$/MWh" )
+    println( "Gerador 1  = " , round( value( g1 ) ; digits = 2 ) , " MWh")
+    println( "Gerador 2  = " , round( value( g2 ) ; digits = 2 ) , " MWh")
+    println( "Preco spot = " , round( value( pi ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----             Mercado Energia              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_e ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_e ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_e ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pe )   , 2 ) , " R\$/MWh" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_e ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pe ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----              Mercado Lastro              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_l ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_l ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_l ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pl )   , 2 ) , " R\$/MW" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_l ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pl ) ; digits = 2 ) , " R\$/MW" )
     println("")
     
     println("#----------------------------------------------------#")
     println("#-----         Variaveis Duais de Apoio         -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Beta 1  = " , round( getvalue( beta1  ) , 3 ) )
-    println("Beta 2  = " , round( getvalue( beta2  ) , 3 ) )
-    println("Gamma 1 = " , round( getvalue( gamma1 ) , 3 ) )
-    println("Gamma 2 = " , round( getvalue( gamma2 ) , 3 ) )
-    println("Alpha   = " , round( getvalue( alpha  ) , 3 ) )
+    println("Beta 1  = " , round( value( beta1  ) ; digits = 3 ) )
+    println("Beta 2  = " , round( value( beta2  ) ; digits = 3 ) )
+    println("Gamma 1 = " , round( value( gamma1 ) ; digits = 3 ) )
+    println("Gamma 2 = " , round( value( gamma2 ) ; digits = 3 ) )
+    println("Alpha   = " , round( value( alpha  ) ; digits = 3 ) )
     
-    writeLP( m, joinpath( path , "debug.lp" ) , genericnames=false )
+    write_to_file( m, joinpath( path , "debug.nl" ) )
 
     #println( "" )
     #println( m )
@@ -498,7 +493,7 @@ end
 
 function SocialWelfare_4( path , d , c1 , c2 , k1 , k2 )
 
-    m = Model(solver=IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     
     @variable( m , g1   >= 0   )
     @variable( m , g2   >= 0   )
@@ -593,58 +588,59 @@ function SocialWelfare_4( path , d , c1 , c2 , k1 , k2 )
     # @objective(m, Min, (g1+g2-d)^2)
     # @constraint(m, g1+g2-d)
     
-    status = solve(m)
+    optimize!(m)
+    status = termination_status(m)
     #println(status)
-    # println("d=" , getvalue(d))
+    # println("d=" , value(d))
     println("# Non Linear multiplication                          #")
     println("#----------------------------------------------------#")
     println("#-----               Investimento               -----#")
     println("#----------------------------------------------------#\n")
 
-    println( "Gerador 1 = " , round( getvalue( I1 ) , 2 ) , " MW")
-    println( "Gerador 2 = " , round( getvalue( I2 ) , 2 ) , " MW")
+    println( "Gerador 1 = " , round( value( I1 ) ; digits = 2 ) , " MW")
+    println( "Gerador 2 = " , round( value( I2 ) ; digits = 2 ) , " MW")
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----               Mercado Spot               -----#")
     println("#----------------------------------------------------#\n")
     
-    println( "Gerador 1  = " , round( getvalue( g1 ) , 2 ) , " MWh")
-    println( "Gerador 2  = " , round( getvalue( g2 ) , 2 ) , " MWh")
-    println( "Preco spot = " , round( getvalue( pi ) , 2 ) , " R\$/MWh" )
+    println( "Gerador 1  = " , round( value( g1 ) ; digits = 2 ) , " MWh")
+    println( "Gerador 2  = " , round( value( g2 ) ; digits = 2 ) , " MWh")
+    println( "Preco spot = " , round( value( pi ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----             Mercado Energia              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_e ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_e ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_e ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pe )   , 2 ) , " R\$/MWh" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_e ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_e ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pe ) ; digits = 2 ) , " R\$/MWh" )
     println("")
 
     println("#----------------------------------------------------#")
     println("#-----              Mercado Lastro              -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Quantidade - Gerador 1  = " , round( getvalue( q1_l ) , 2 ) , " MWm" )
-    println("Quantidade - Gerador 2  = " , round( getvalue( q2_l ) , 2 ) , " MWm" )
-    println("Quantidade - Consumidor = " , round( getvalue( qc_l ) , 2 ) , " MWm" )
-    println("Preco contrato          = " , round( getvalue( pl )   , 2 ) , " R\$/MW" )
+    println("Quantidade - Gerador 1  = " , round( value( q1_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Gerador 2  = " , round( value( q2_l ) ; digits = 2 ) , " MWm" )
+    println("Quantidade - Consumidor = " , round( value( qc_l ) ; digits = 2 ) , " MWm" )
+    println("Preco contrato          = " , round( value( pl ) ; digits = 2 ) , " R\$/MW" )
     println("")
     
     println("#----------------------------------------------------#")
     println("#-----         Variaveis Duais de Apoio         -----#")
     println("#----------------------------------------------------#\n")
 
-    println("Beta 1  = " , round( getvalue( beta1  ) , 3 ) )
-    println("Beta 2  = " , round( getvalue( beta2  ) , 3 ) )
-    println("Gamma 1 = " , round( getvalue( gamma1 ) , 3 ) )
-    println("Gamma 2 = " , round( getvalue( gamma2 ) , 3 ) )
-    println("Alpha   = " , round( getvalue( alpha  ) , 3 ) )
+    println("Beta 1  = " , round( value( beta1  ) ; digits = 3 ) )
+    println("Beta 2  = " , round( value( beta2  ) ; digits = 3 ) )
+    println("Gamma 1 = " , round( value( gamma1 ) ; digits = 3 ) )
+    println("Gamma 2 = " , round( value( gamma2 ) ; digits = 3 ) )
+    println("Alpha   = " , round( value( alpha  ) ; digits = 3 ) )
     
-    # writeLP( m, joinpath( path , "debug.lp" ) , genericnames=false )
+    # write_to_file( m, joinpath( path , "debug.nl" ) )
 
     #println( "" )
     #println( m )
@@ -657,7 +653,7 @@ end
 #=========================================================================#
 
 #--- Defining constants
-path = "D:\\Dropbox (PSR)\\Mateus\\Diversos\\Lastro_Energia"
+path = @__DIR__
 d = 100
 # c1 = 1
 # c2 = 2

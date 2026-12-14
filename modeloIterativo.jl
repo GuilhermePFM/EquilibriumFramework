@@ -9,37 +9,37 @@ M = 10^6
 # ------------------
 
 function firma1(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, q2 >= 0)
     @objective(m, Max, p*q2 - q2^2/2 )
-    solve(m)
-    # print(getvalue(q2))
-    return getvalue(q2)
+    optimize!(m)
+    # print(value.(q2))
+    return value.(q2)
 end
 
 function firma1_rampa(p)
     T = length(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, q2[1:T] >= 0)
     @objective(m, Max, sum(p[t]*q2[t] - q2[t]^2/2 for t in 1:T) )
     @constraint(m, q2[1] - q2[2] <= 10)
     @constraint(m, q2[2] - q2[1] >= -10)
-    solve(m)
-    # print(getvalue(q2))
-    return getvalue(q2)
+    optimize!(m)
+    # print(value.(q2))
+    return value.(q2)
 end
 
 function firma2(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, q1 >= 0)
     @objective(m, Max, p*q1 - q1^2 )
-    solve(m)
-    # print(getvalue(q1))
-    return getvalue(q1)
+    optimize!(m)
+    # print(value.(q1))
+    return value.(q1)
 end
 
 function firma1_e_2_c02(p, pc02)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, q2 >= 0)
     @variable(m, q1 >= 0)
     @variable(m, e1 >= 0)
@@ -49,52 +49,52 @@ function firma1_e_2_c02(p, pc02)
     @constraint(m, q2 <= e2)
     @constraint(m, e1 + e2 <= 30)
     @objective(m, Max, p*q2 - q2^2/2 - pc02*e2 +  p*q1 - q1^2 - pc02*e1)
-    solve(m)
-    # print(getvalue(q2))
-    return getvalue(q1), getvalue(q2) 
+    optimize!(m)
+    # print(value.(q2))
+    return value.(q1), value.(q2) 
 end
 
 function firma2_rampa(p)
     T = length(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, q1[1:T] >= 0)
     @constraint(m, q1[1] - q1[2] <= 10)
     @constraint(m, q1[2] - q1[1] >= -10)
     @objective(m, Max, sum(p[t]*q1[t] - q1[t]^2 for t in 1:T))
-    solve(m)
-    # print(getvalue(q1))
-    return getvalue(q1)
+    optimize!(m)
+    # print(value.(q1))
+    return value.(q1)
 end
 
 function consumidor(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, d >= 0)
     @objective(m, Max, (100 - d/2) * d - p * d )
-    solve(m)
-    # print(getvalue(d))
-    return getvalue(d)
+    optimize!(m)
+    # print(value.(d))
+    return value.(d)
 end
 
 function consumidor_rampa(p)
     T = length(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, d[1:T] >= 0)
     @constraint(m, d[1] - d[2] <= 10)
     @constraint(m, d[2] - d[1] >= -10)
     @objective(m, Max, sum((100 - d[t]/2) * d[t] - p[t] * d[t] for t in 1:T))
-    solve(m)
-    # print(getvalue(d))
-    return getvalue(d)
+    optimize!(m)
+    # print(value.(d))
+    return value.(d)
 end
 
 function eq_completo(p)
-    m = Model(solver = IpoptSolver())
+    m = Model(Ipopt.Optimizer)
     @variable(m, d >= 0)
     @variable(m, q1 >= 0)
     @variable(m, q2 >= 0)
     @objective(m, Max, p*q2 - q2^2/2 + p*q1 - q1^2 + (100 - d/2) * d - p * d)
-    solve(m)
-    return getvalue(d), getvalue(q1), getvalue(q2)
+    optimize!(m)
+    return value.(d), value.(q1), value.(q2)
 end
 
 #
@@ -103,10 +103,10 @@ end
 
 # iterativo basico
 function iterativo()
-    d_vec = []
-    p_vec = []
-    q1_vec = []
-    q2_vec = []
+    d_vec = Float64[]
+    p_vec = Float64[]
+    q1_vec = Float64[]
+    q2_vec = Float64[]
 
     p = 0
     maxit=40
@@ -145,10 +145,10 @@ function solve_it!(p, p_vec, d_vec, q1_vec, q2_vec)
 end
 
 function iterativo_bissecao()
-    d_vec = []
-    p_vec = []
-    q1_vec = []
-    q2_vec = []
+    d_vec = Float64[]
+    p_vec = Float64[]
+    q1_vec = Float64[]
+    q2_vec = Float64[]
 
     pold = 100
     pnew = 100
@@ -259,11 +259,11 @@ end
 
 function iterativo_co2()
     
-    d_vec = []
-    p_vec = []
-    pc02_vec = []
-    q1_vec = []
-    q2_vec = []
+    d_vec = Float64[]
+    p_vec = Float64[]
+    pc02_vec = Float64[]
+    q1_vec = Float64[]
+    q2_vec = Float64[]
     
     p = 50
     pc02 = 30
@@ -316,7 +316,7 @@ function f()
     ramp_g1 = 1
     ramp_g2 = 8
 
-    m = Model(solver = IpoptSolver( acceptable_tol = 1e-3))
+    m = Model(optimizer_with_attributes(Ipopt.Optimizer, "acceptable_tol" => 1e-3))
     # variables
     @variable(m, 0<=g1[1:T+1]<=3)
     @variable(m, 0<=g2[1:T+1]<=10)
@@ -341,13 +341,13 @@ function f()
     fob_g2 = @expression(m, sum(-g2[t]^2 + g2[t] * p[t] + 5   for t in 2:T+1))
     fob_d  = @expression(m, sum((20 - p[t] ) * d[t] - 5/3 * d[t]^2 for t in 2:T+1))
     @objective(m, Max, fob_g1 + fob_g2 + fob_d)
-    solve(m)
+    optimize!(m)
 
-    @show getvalue(g1)
-    @show getvalue(g2)
-    @show getvalue(d)
-    @show getvalue(d) - getvalue(g1) - getvalue(g2)
-    @show getvalue(p)
-    @show getobjectivevalue(m)
+    @show value.(g1)
+    @show value.(g2)
+    @show value.(d)
+    @show value.(d) - value.(g1) - value.(g2)
+    @show value.(p)
+    @show objective_value(m)
 end
 f()

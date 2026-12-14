@@ -22,9 +22,9 @@ function fixed_point_1(q1::Float64=0.0, q2::Float64=0.0;  maxit::Int = 40, ϵ::F
             q2 = q2_new
             p = 100 - q1_new - q2_new
             println("number of iterations =",i)
-            println("q1* =", round(q1_new, 4))
-            println("q2* =", round(q2_new, 4))
-            println("p* =", round(p, 4))
+            println("q1* =", round( q1_new ; digits = 4 ))
+            println("q2* =", round( q2_new ; digits = 4 ))
+            println("p* =", round( p ; digits = 4 ))
             break
         end
         # update
@@ -62,10 +62,10 @@ function fixed_point_2(q1::Float64=0.0, q2::Float64=0.0;  maxit::Int = 40, ϵ::F
         # stop criteria
         if  i == maxit || abs(q2 - q2_new) < ϵ || abs(q1 - q1_new) < ϵ
             println("number of iterations =",i)
-            println("q1* =", round(q1_new, 4))
-            println("q2* =", round(q2_new, 4))
-            println("p* =", round(p, 4))
-            println("pco2* =", round(pco2, 4))
+            println("q1* =", round( q1_new ; digits = 4 ))
+            println("q2* =", round( q2_new ; digits = 4 ))
+            println("p* =", round( p ; digits = 4 ))
+            println("pco2* =", round( pco2 ; digits = 4 ))
             q1 = q1_new
             q2 = q2_new
             break

@@ -2,7 +2,7 @@
 
 A small Julia framework for writing **mixed complementarity problems (MCP)** — such as market equilibrium models — and solving them as **mixed-integer linear programs (MIP)** with [JuMP](https://github.com/jump-dev/JuMP.jl).
 
-Each complementarity pair `0 ≤ F(x) ⊥ y ≥ 0` is reformulated with the Fortuny-Amat & McCarl (big-M) linearization: a binary variable decides which side of the pair is binding, so any MIP solver (Cbc by default) can find the equilibrium.
+Each complementarity pair `0 ≤ F(x) ⊥ y ≥ 0` is reformulated with the Fortuny-Amat & McCarl (big-M) linearization: a binary variable decides which side of the pair is binding, so any MIP solver (HiGHS by default) can find the equilibrium.
 
 ## Why
 
@@ -10,21 +10,39 @@ Equilibrium models of energy and commodity markets are usually written as the KK
 
 ## Requirements
 
-The code uses the **legacy JuMP API** (`Model(solver = ...)`, `solve`, `getvalue`), so it needs JuMP 0.18.x — it does not run on JuMP ≥ 0.19 (MathOptInterface).
+- Julia 1.10 or later (tested with 1.13.5)
+- [JuMP](https://github.com/jump-dev/JuMP.jl) 1.x
+- [HiGHS](https://github.com/jump-dev/HiGHS.jl) (default LP/MIP solver)
 
-- Julia 1.x
-- [JuMP](https://github.com/jump-dev/JuMP.jl) 0.18
-- [Cbc](https://github.com/jump-dev/Cbc.jl) (default MIP solver)
+The comparison examples also use [Ipopt](https://github.com/jump-dev/Ipopt.jl), [Complementarity.jl](https://github.com/chkwon/Complementarity.jl) and [Plots](https://github.com/JuliaPlots/Plots.jl).
 
-The comparison examples also use Clp, Ipopt, [Complementarity.jl](https://github.com/chkwon/Complementarity.jl) and Plots.
+All dependencies are declared in `Project.toml`, with the exact tested versions pinned in `Manifest.toml`.
 
 ## Getting started
 
-The framework is not a registered package. Clone the repository and `include` it:
+The framework is not a registered package. Clone the repository and install the dependencies into the project environment:
+
+```bash
+git clone https://github.com/GuilhermePFM/EquilibriumFramework
+cd EquilibriumFramework
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+Then `include` the framework from a script or REPL started with `--project=.`:
 
 ```julia
-using JuMP, Cbc
+using JuMP, HiGHS
 include("marketEquilibrium.jl")
+```
+
+The example scripts run the same way:
+
+```bash
+julia --project=. examples_pancho.jl
+julia --project=. examples_contract.jl
+julia --project=. teste_kkt.jl
+julia --project=. modeloIterativo.jl
+julia --project=. fixedPoint.jl
 ```
 
 ### Example: two firms and a consumer
@@ -32,10 +50,10 @@ include("marketEquilibrium.jl")
 Inverse demand `p = 100 − d`, firm 1 with marginal cost `2·q1` and firm 2 with marginal cost `q2` (adapted from `example_1` in `examples_pancho.jl`):
 
 ```julia
-using JuMP, Cbc
+using JuMP, HiGHS
 include("marketEquilibrium.jl")
 
-m = Model(solver = CbcSolver())
+m = Model(HiGHS.Optimizer)
 
 @variable(m, q1 >= 0)
 @variable(m, q2 >= 0)
@@ -62,9 +80,9 @@ cl     = EqualEquilibriumConstraint([d, q1, q2], [1, -1, -1], 0)
 cldual = FreeEquilibriumConstraint([p], [1], 0)
 add_equilibrium_constraint(m, ComplementarityEquilibriumConstraint(cl, cldual))
 
-status = solve(m)
-println("p = ", getvalue(p), ", d = ", getvalue(d),
-        ", q1 = ", getvalue(q1), ", q2 = ", getvalue(q2))
+optimize!(m)
+println("p = ", value(p), ", d = ", value(d),
+        ", q1 = ", value(q1), ", q2 = ", value(q2))
 ```
 
 Solving by hand, the equilibrium is `p = 40`, `d = 60`, `q1 = 20`, `q2 = 40`.
@@ -101,7 +119,7 @@ Creates the binary variable and the big-M constraints of the pair in `m`.
 
 ### Printing the equilibrium model
 
-`marketEquilibriumModel()` wraps a JuMP model (with `CbcSolver`) together with the list of complementarity pairs, so the model can be printed in complementarity form. Adding a pair to the wrapper only records it; add it to the inner JuMP model `m.m` as well:
+`marketEquilibriumModel()` wraps a JuMP model (with `HiGHS.Optimizer`) together with the list of complementarity pairs, so the model can be printed in complementarity form. Adding a pair to the wrapper only records it; add it to the inner JuMP model `m.m` as well:
 
 ```julia
 m = marketEquilibriumModel()
@@ -109,7 +127,7 @@ m = marketEquilibriumModel()
 # ...
 add_equilibrium_constraint(m.m, pair)  # builds the MIP constraints
 add_equilibrium_constraint(m, pair)    # records the pair for printing
-solve(m.m)
+optimize!(m.m)
 print(m)  # one line per pair, e.g. "0 >= -x + 10 _|_ x >= 0"
 ```
 
@@ -117,6 +135,7 @@ print(m)  # one line per pair, e.g. "0 >= -x + 10 _|_ x >= 0"
 
 | File | Contents |
 | --- | --- |
+| `Project.toml`, `Manifest.toml` | Julia environment: dependencies and their pinned versions |
 | `marketEquilibrium.jl` | Entry point; includes the two files below |
 | `MCPtypes.jl` | Constraint types and their MIP (big-M) reformulation |
 | `MCPstring.jl` | Printing of constraints and equilibrium models |
@@ -128,11 +147,11 @@ print(m)  # one line per pair, e.g. "0 >= -x + 10 _|_ x >= 0"
 
 ## Known limitations
 
-- Works only with JuMP 0.18; porting to the current JuMP API is not done.
 - `EqualEquilibriumConstraint` builds `coef' * vars = rhs`, while printing shows `0 = coef' * vars + rhs`. Use `rhs = 0` (move constants into a variable term) until the sign is unified.
 - `FreeEquilibriumConstraint` and `IntervalEquilibriumConstraint` ignore `rhs` in the MIP reformulation.
-- `examples_pancho.jl` includes `"marketEquilibrium"` without the `.jl` extension; fix the path before running it.
-- `examples_contract.jl` sets `path` to a local Windows folder; `SocialWelfare_3` writes `debug.lp` there, so change it before running.
+- `examples_contract.jl` and `examples_pancho.jl` write model files (`debug.nl`, `lp`) next to the scripts.
+- Several nonlinear KKT models in `teste_kkt.jl` and `examples_contract.jl` end with Ipopt reporting local infeasibility; the formulations need review.
+- `iterativo_co2` in `modeloIterativo.jl` refers to `qt` outside the loop where it is defined and fails when it reaches the stopping check.
 
 ## References
 
